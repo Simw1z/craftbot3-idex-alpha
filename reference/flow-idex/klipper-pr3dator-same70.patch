@@ -1,0 +1,69 @@
+diff --git a/src/atsam/same70_sysinit.c b/src/atsam/same70_sysinit.c
+index d2b6ecb..388322b 100644
+--- a/src/atsam/same70_sysinit.c
++++ b/src/atsam/same70_sysinit.c
+@@ -22,6 +22,21 @@ extern uint32_t _dtcm_bss_start, _dtcm_bss_end;
+ void
+ SystemInit( void )
+ {
++    /* Craftbot Pr3Dator: the Klipper host runs on the HMI, which is powered
++     * through PD23 (24V) and PE1 (12V). Drive both high before anything
++     * else, so that an mcu reset does not cut the power of the host. */
++    PIOD->PIO_SODR = PIO_PD23;
++    PIOD->PIO_OER = PIO_PD23;
++    PIOD->PIO_PER = PIO_PD23;
++    PIOE->PIO_SODR = PIO_PE1;
++    PIOE->PIO_OER = PIO_PE1;
++    PIOE->PIO_PER = PIO_PE1;
++
++    /* The Cortex-M7 DWT unit is locked after power on. Without this its cycle
++     * counter (Klipper's clock) never runs: see stm32f7.c for the same fix. */
++    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
++    DWT->LAR = 0xC5ACCE55;
++
+     /* Set FWS according to SYS_BOARD_MCKR configuration */
+     EFC->EEFC_FMR = EEFC_FMR_FWS(6) | EEFC_FMR_CLOE;
+ 
+diff --git a/src/atsam/serial.c b/src/atsam/serial.c
+index c7c0dc7..3009e24 100644
+--- a/src/atsam/serial.c
++++ b/src/atsam/serial.c
+@@ -8,6 +8,7 @@
+ #include "board/armcm_boot.h" // armcm_enable_irq
+ #include "board/serial_irq.h" // serial_rx_data
+ #include "command.h" // DECL_CONSTANT_STR
++#include "compiler.h" // DIV_ROUND_CLOSEST
+ #include "internal.h" // gpio_peripheral
+ #include "sched.h" // DECL_INIT
+ 
+@@ -34,12 +35,14 @@ static const uint32_t rx_pin = GPIO('A', 9), tx_pin = GPIO('A', 10);
+ static const char uart_periph = 'A';
+ DECL_CONSTANT_STR("RESERVE_PINS_serial", "PA9,PA10");
+ #elif CONFIG_MACH_SAME70
+-#define UARTx_IRQn UART2_IRQn
+-static Uart * const Port = UART2;
+-static const uint32_t Pmc_id = ID_UART2;
+-static const uint32_t rx_pin = GPIO('D', 25), tx_pin = GPIO('D', 26);
+-static const char uart_periph = 'C';
+-DECL_CONSTANT_STR("RESERVE_PINS_serial", "PD25,PD26");
++// Craftbot Pr3Dator: the HMI connector is on UART0 (PA9/PA10). The normal
++// SAME70 choice (UART2, PD25/PD26) is the dome rail and a HEATER here!
++#define UARTx_IRQn UART0_IRQn
++static Uart * const Port = UART0;
++static const uint32_t Pmc_id = ID_UART0;
++static const uint32_t rx_pin = GPIO('A', 9), tx_pin = GPIO('A', 10);
++static const char uart_periph = 'A';
++DECL_CONSTANT_STR("RESERVE_PINS_serial", "PA9,PA10");
+ #endif
+ 
+ void
+@@ -78,7 +81,8 @@ serial_init(void)
+ 
+     // Enable uart
+     Port->UART_MR = (UART_MR_PAR_NO | UART_MR_CHMODE_NORMAL);
+-    Port->UART_BRGR = get_pclock_frequency(Pmc_id) / (16 * CONFIG_SERIAL_BAUD);
++    Port->UART_BRGR = DIV_ROUND_CLOSEST(get_pclock_frequency(Pmc_id)
++                                       , 16 * CONFIG_SERIAL_BAUD);
+     Port->UART_IER = UART_IER_RXRDY;
+     armcm_enable_irq(UARTx_Handler, UARTx_IRQn, 0);
+     Port->UART_CR = UART_CR_RXEN | UART_CR_TXEN;

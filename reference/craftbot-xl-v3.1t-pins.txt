@@ -1,0 +1,19 @@
+FOR COMPARISON ONLY - Craftbot XL, Pr3Dator v3.1t (NOT a Craftbot 3)
+
+An owner of a Craftbot XL runs standard Klipper on its Pr3Dator v3.1t board and posted a log:
+https://klipper.discourse.group/t/craftbot-xl-and-klipper/23158
+Same chip (ATSAM3X8E), but one head, other connectors and TMC2208 drivers.
+Homing and movement worked; the author had not tested the head functions.
+The Craftbot 3 board may use other pins. Use this to know what to look for, never to copy.
+
+                step   direction  enable   limit switch
+X motor         PB7    PB6 (inv)  PC20     PD3
+Y motor         PB3    PC10 (inv) PB5      PD5
+Z motor         PB1    PB0        PC4      PD4
+Extruder        PB26   PB24       PA17
+
+Driver serial line   PB21 (receive), PB20 (send); select lines PC23, PC24, PC25, PC28
+Nozzle heater PB17   nozzle sensor PA4 (100K thermistor, 6800 ohm pull-up)
+Bed heater    PB18   bed sensor    PA6 (100K thermistor, 6800 ohm pull-up)
+Hot end fan   PC21   part fan PA0   case fan PC22
+Pins set high at start-up in that build: PA13, PA23, PA24 (purpose not explained)

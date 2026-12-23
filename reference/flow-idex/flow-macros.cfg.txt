@@ -1,0 +1,509 @@
+# REFERENCE ONLY: Craftbot FLOW IDEX (Pr3Dator 5, ATSAME70). NEVER load this on a Craftbot 3.
+# The Craftbot 3 has a different board and different pins.
+
+# ---- tool handling -------------------------------------------------
+[gcode_macro _IDEX]
+description: Settings and state shared by the tool macros
+variable_hop: 2.0           # mm the nozzle lifts when it leaves the part
+variable_leave: 8          # mm it moves towards its park side while lifting
+variable_mode: 'single'
+variable_t1_print: 0        # print temperature for the right head, set by START_PRINT
+variable_uses_t0: 1         # set by PRINT_TOOLS at the start of a print
+variable_uses_t1: 1
+variable_printing: 0        # 1 between START_PRINT and END_PRINT: prime and wipe on tool changes
+variable_bin_y: 155         # both purge bins (measured 2026-12-20)
+variable_wipe: 20           # the silicone wipers lie within 20 mm of the park position
+variable_r0: 0              # mm each head was pulled back when it was parked
+variable_r1: 0
+variable_p0: 0              # 1 once a head has been primed in this print
+variable_p1: 0
+variable_park_pull: 2       # mm a head is pulled back (in all) while it waits parked
+variable_slicer_out: 0      # measured by PRINT_TOOLS from the file being printed: what the
+variable_slicer_first0: 0   #   slicer pulls back before a head change, and pushes in after
+variable_slicer_first1: 0   #   one (first use of each head / later changes). Any slicer and
+variable_slicer_later: 0    #   any tool change retraction setting work.
+variable_fan: 0             # part fan speed (0-1) the slicer asked for; follows the active head
+variable_slow: 1500         # mm/min across the silicone wipers (faster drags the head and it loses steps)
+gcode:
+
+[gcode_macro _PRIME]
+description: Prime the active nozzle over its purge bin, then pass once over the silicone wiper
+gcode:
+  {% set s = printer["gcode_macro _IDEX"] %}
+  {% set right = printer.toolhead.extruder == 'extruder1' %}
+  {% set px = 445 if right else 0 %}
+  {% set wx = px - s.wipe if right else px + s.wipe %}
+  {% set first = not (s.p1 if right else s.p0) %}
+  # a head's first prime in a print is a full purge, later ones refill what it oozed
+  {% set purge = 12 if first else params.PURGE|default(3)|float %}
+  {% set back = s.r1 if right else s.r0 %}
+  {% set h = printer['extruder1' if right else 'extruder'] %}
+  # heat to the head's own target, so a change on the screen (Fine Tuning or
+  # Temperature) is kept; the print temperature only if the head was off
+  {% set want = h.target if h.target > 0 else (s.t1_print if right else 0) %}
+  _TO_BIN
+  {% if want > 0 %}
+    {% if h.target < want - 1 %}
+      M104 T{1 if right else 0} S{want}
+    {% endif %}
+    {% if h.temperature < want - 2 %}
+      TEMPERATURE_WAIT SENSOR={'extruder1' if right else 'extruder'} MINIMUM={want - 2}
+    {% endif %}
+    # After the purge the nozzle is full. Leave it as the slicer expects:
+    # pulled back by what the slicer will push in before printing. Pull back
+    # at least 0.5 mm while the drip falls and the nozzle is wiped.
+    {% set d_in = (s.slicer_first1 if right else s.slicer_first0) if first else s.slicer_later %}
+    {% set pull = [d_in, 0.5]|max %}
+    M83
+    G1 E{back + purge} F180
+    G1 E-{pull} F1800
+    G4 P1500
+    # one pass over the wiper, towards the bed (like the Craftbot firmware)
+    G1 X{wx} F{s.slow}
+    {% if pull - d_in > 0.01 %}
+      G1 E{pull - d_in} F1800
+    {% endif %}
+    SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE={'p1' if right else 'p0'} VALUE=1
+  {% endif %}
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE={'r1' if right else 'r0'} VALUE=0
+
+[gcode_macro _TO_BIN]
+description: Move the active head over its purge bin, slowly across the wiper
+gcode:
+  {% set s = printer["gcode_macro _IDEX"] %}
+  {% set right = printer.toolhead.extruder == 'extruder1' %}
+  {% set px = 445 if right else 0 %}
+  {% set wx = px - s.wipe if right else px + s.wipe %}
+  {% set x = printer.toolhead.position.x %}
+  G90
+  {% if (right and x < wx) or (not right and x > wx) %}
+    G1 X{wx} F9600
+  {% endif %}
+  G1 Y{s.bin_y} F9000
+  G1 X{px} F{s.slow}
+
+[gcode_macro _PARK]
+gcode:
+  {% set s = printer["gcode_macro _IDEX"] %}
+  {% set z = printer.toolhead.position.z %}
+  {% set x = printer.toolhead.position.x %}
+  {% set right = printer.toolhead.extruder == 'extruder1' %}
+  SET_GCODE_OFFSET X=0 Y=0 Z=0
+  G90
+  # leave the part at once: lift while already moving towards the park side
+  # (straight up is slow on this Z axis, and the nozzle left a blob where it waited)
+  {% set lx = [x + s.leave, 445]|min if right else [x - s.leave, 0]|max %}
+  G1 X{lx} Z{[z + s.hop, printer.toolhead.axis_maximum.z]|min} F3000
+  _PARK_X SIDE={1 if right else 0}
+
+[gcode_macro _PARK_X]
+description: Move the carriage that is moving now to its park position: fast to just before the wiper, then slowly across it
+gcode:
+  {% set s = printer["gcode_macro _IDEX"] %}
+  {% set right = params.SIDE|int == 1 %}
+  {% set px = 445 if right else 0 %}
+  {% set wx = px - s.wipe if right else px + s.wipe %}
+  {% set x = printer.toolhead.position.x %}
+  G90
+  {% if (right and x < wx) or (not right and x > wx) %}
+    G1 X{wx} F9600
+  {% endif %}
+  G1 X{px} F{s.slow}
+
+[gcode_macro T0]
+gcode:
+  {% set s = printer["gcode_macro _IDEX"] %}
+  {% set z = printer.gcode_move.gcode_position.z %}
+  {% if 'xyz' in printer.toolhead.homed_axes and printer.toolhead.extruder != 'extruder' %}
+    SAVE_GCODE_STATE NAME=tool
+    {% if s.printing and printer.extruder1.can_extrude %}
+      # the slicer has already pulled it back by slicer_out
+      {% set more = s.park_pull - s.slicer_out %}
+      {% if more > 0 %}
+        M83
+        G1 E-{more} F2400
+      {% endif %}
+      SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=r1 VALUE={[s.park_pull, s.slicer_out]|max}
+    {% endif %}
+    _PARK
+    SET_DUAL_CARRIAGE CARRIAGE=0
+    ACTIVATE_EXTRUDER EXTRUDER=extruder
+    {% if s.printing %}
+      _PRIME
+    {% endif %}
+    # back down to the height before the change (parking lifted the nozzle)
+    G90
+    G1 Z{z} F600
+    RESTORE_GCODE_STATE NAME=tool
+  {% elif printer.toolhead.extruder != 'extruder' %}
+    # not homed: only select the head (quietly skipped when already selected)
+    ACTIVATE_EXTRUDER EXTRUDER=extruder
+  {% endif %}
+  {% if 'xyz' in printer.toolhead.homed_axes %}
+    SET_DUAL_CARRIAGE CARRIAGE=0
+  {% endif %}
+  SET_GCODE_OFFSET X=0 Y=0 Z=0
+  _FANS
+
+[gcode_macro T1]
+gcode:
+  {% set s = printer["gcode_macro _IDEX"] %}
+  {% set z = printer.gcode_move.gcode_position.z %}
+  {% if 'xyz' in printer.toolhead.homed_axes and printer.toolhead.extruder != 'extruder1' %}
+    SAVE_GCODE_STATE NAME=tool
+    {% if s.printing and printer.extruder.can_extrude %}
+      # the slicer has already pulled it back by slicer_out
+      {% set more = s.park_pull - s.slicer_out %}
+      {% if more > 0 %}
+        M83
+        G1 E-{more} F2400
+      {% endif %}
+      SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=r0 VALUE={[s.park_pull, s.slicer_out]|max}
+    {% endif %}
+    _PARK
+    SET_DUAL_CARRIAGE CARRIAGE=1
+    ACTIVATE_EXTRUDER EXTRUDER=extruder1
+    {% if s.printing %}
+      _PRIME
+    {% endif %}
+    # back down to the height before the change (parking lifted the nozzle)
+    G90
+    G1 Z{z} F600
+    RESTORE_GCODE_STATE NAME=tool
+  {% elif printer.toolhead.extruder != 'extruder1' %}
+    # not homed: only select the head (quietly skipped when already selected)
+    ACTIVATE_EXTRUDER EXTRUDER=extruder1
+  {% endif %}
+  {% if 'xyz' in printer.toolhead.homed_axes %}
+    SET_DUAL_CARRIAGE CARRIAGE=1
+  {% endif %}
+  {% set c = printer.nozzle_calibration %}
+  SET_GCODE_OFFSET X={c.t1_x} Y={c.t1_y} Z={c.t1_z}
+  _FANS
+
+
+# ---- print modes ---------------------------------------------------
+[gcode_macro MODE_SINGLE]
+description: Independent heads (default)
+gcode:
+  SYNC_EXTRUDER_MOTION EXTRUDER=extruder1 MOTION_QUEUE=extruder1
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=mode VALUE="'single'"
+  {% if 'xyz' in printer.toolhead.homed_axes %}
+    SET_GCODE_OFFSET X=0 Y=0 Z=0
+    G90
+    # park both heads; slowly across the silicone wipers (see _PARK)
+    SET_DUAL_CARRIAGE CARRIAGE=1
+    _PARK_X SIDE=1
+    SET_DUAL_CARRIAGE CARRIAGE=0
+    _PARK_X SIDE=0
+  {% endif %}
+  {% if printer.toolhead.extruder != 'extruder' %}
+    ACTIVATE_EXTRUDER EXTRUDER=extruder
+  {% endif %}
+  _FANS
+
+[gcode_macro MODE_COPY]
+description: Both heads print the same part, 212.5mm apart (parallel mode)
+gcode:
+  {% if 'xyz' not in printer.toolhead.homed_axes %}
+    { action_raise_error("Home the printer first") }
+  {% endif %}
+  MODE_SINGLE
+  {% set s = printer["gcode_macro _IDEX"] %}
+  SET_DUAL_CARRIAGE CARRIAGE=1
+  G1 X{445 - s.wipe} F{s.slow}
+  G1 X232.5 F9600
+  SET_DUAL_CARRIAGE CARRIAGE=0
+  G1 X{s.wipe} F{s.slow}
+  SET_DUAL_CARRIAGE CARRIAGE=1 MODE=COPY
+  SYNC_EXTRUDER_MOTION EXTRUDER=extruder1 MOTION_QUEUE=extruder
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=mode VALUE="'copy'"
+
+[gcode_macro MODE_MIRROR]
+description: The right head prints a mirrored part
+gcode:
+  {% if 'xyz' not in printer.toolhead.homed_axes %}
+    { action_raise_error("Home the printer first") }
+  {% endif %}
+  MODE_SINGLE
+  {% set s = printer["gcode_macro _IDEX"] %}
+  SET_DUAL_CARRIAGE CARRIAGE=1
+  G1 X{445 - s.wipe} F{s.slow}
+  G1 X425 F9600
+  SET_DUAL_CARRIAGE CARRIAGE=0
+  G1 X{s.wipe} F{s.slow}
+  SET_DUAL_CARRIAGE CARRIAGE=1 MODE=MIRROR
+  SYNC_EXTRUDER_MOTION EXTRUDER=extruder1 MOTION_QUEUE=extruder
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=mode VALUE="'mirror'"
+
+[gcode_macro M9006]
+description: Craftbot print mode command, for files sliced for the stock firmware
+gcode:
+  {% set m = params.S|default(0)|int %}
+  {% if m == 1 %}
+    MODE_MIRROR
+  {% elif m == 2 %}
+    MODE_COPY
+  {% else %}
+    MODE_SINGLE
+  {% endif %}
+
+# ---- part cooling ---------------------------------------------------
+[gcode_macro M106]
+description: Part fan. Slicers send one fan; it follows the head that is printing.
+gcode:
+  {% set v = [[params.S|default(255)|float / 255, 1]|min, 0]|max %}
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=fan VALUE={v}
+  _FANS SPEED={v}
+
+[gcode_macro M107]
+gcode:
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=fan VALUE=0
+  _FANS SPEED=0
+
+[gcode_macro _FANS]
+description: Set the part fan of the active head (both in copy/mirror); the parked head's fan is off
+gcode:
+  {% set v = params.SPEED|default(printer["gcode_macro _IDEX"].fan)|float %}
+  {% set both = printer["gcode_macro _IDEX"].mode != 'single' %}
+  {% set right = printer.toolhead.extruder == 'extruder1' %}
+  SET_FAN_SPEED FAN=part0 SPEED={v if both or not right else 0}
+  SET_FAN_SPEED FAN=part1 SPEED={v if both or right else 0}
+
+# ---- print start / end ----------------------------------------------
+[gcode_macro START_PRINT]
+description: START_PRINT BED=60 T0=210 T1=0 MODE=single|copy|mirror
+gcode:
+  _SPEED_DEFAULTS
+  PRINT_TOOLS
+  _START_PRINT {rawparams}
+
+[gcode_macro _START_PRINT]
+gcode:
+  {% set s = printer["gcode_macro _IDEX"] %}
+  {% set bed = params.BED|default(60)|float %}
+  {% set t0 = params.T0|default(0)|float %}
+  {% set t1 = params.T1|default(0)|float %}
+  {% set mode = params.MODE|default('single')|lower %}
+  {% set standby = 150 %}
+  {% if mode != 'single' and t1 == 0 %}{% set t1 = t0 %}{% endif %}
+  # heads the print never uses stay off (copy and mirror use both)
+  {% if mode == 'single' %}
+    {% set t0 = t0 if s.uses_t0 else 0 %}
+    {% set t1 = t1 if s.uses_t1 else 0 %}
+  {% endif %}
+  # the head that prints first: the left one unless only the right is used
+  {% set first = 0 if t0 > 0 else 1 %}
+  # bed and nozzles heat together; the nozzles only to a standby heat at
+  # which PLA does not ooze, until the bed is hot
+  M140 S{bed}
+  M104 T0 S{[t0, standby]|min}
+  M104 T1 S{[t1, standby]|min}
+  MODE_SINGLE
+  G28
+  G90
+  G1 Z10 F600
+  M190 S{bed}
+  # (no BL-Touch sheet check here any more;
+  #  SHEET_CHECK can still be run by hand)
+  # refuses to print (heaters off) if the printer was never calibrated
+  LOAD_BED_MAP BED={bed} REQUIRED=1
+  {% if mode == 'single' %}
+    # every head the print uses heats fully now: a waiting head is parked
+    # over its bin, and is primed and wiped before it prints
+    M104 T0 S{t0}
+    M104 T1 S{t1}
+    SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=t1_print VALUE={t1}
+  {% else %}
+    M104 T0 S{t0}
+    M104 T1 S{t1}
+  {% endif %}
+  {% if t0 > 0 and (first == 0 or mode != 'single') %}
+    TEMPERATURE_WAIT SENSOR=extruder MINIMUM={t0 - 2}
+  {% endif %}
+  {% if t1 > 0 and (first == 1 or mode != 'single') %}
+    TEMPERATURE_WAIT SENSOR=extruder1 MINIMUM={t1 - 2}
+  {% endif %}
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=r0 VALUE=0
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=r1 VALUE=0
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=p0 VALUE=0
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=p1 VALUE=0
+  {% if t0 > 0 or t1 > 0 %}
+    # prime the first head over its bin and wipe it on the way out
+    T{first}
+    G90
+    G1 Z5 F600
+    SAVE_GCODE_STATE NAME=prime
+    _PRIME
+    RESTORE_GCODE_STATE NAME=prime
+  {% endif %}
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=printing VALUE=1
+  {% if mode == 'copy' %}
+    MODE_COPY
+  {% elif mode == 'mirror' %}
+    MODE_MIRROR
+  {% endif %}
+
+[gcode_macro END_PRINT]
+gcode:
+  _SPEED_DEFAULTS
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=t1_print VALUE=0
+  SET_GCODE_VARIABLE MACRO=_IDEX VARIABLE=printing VALUE=0
+  M107
+  {% if 'xyz' in printer.toolhead.homed_axes %}
+    G91
+    {% if printer[printer.toolhead.extruder].can_extrude %}
+      G1 E-2 F1800
+    {% endif %}
+    G90
+    G1 Z{[printer.toolhead.position.z + 10, printer.toolhead.axis_maximum.z]|min} F600
+    MODE_SINGLE
+    G1 Y250 F6000
+  {% endif %}
+  TURN_OFF_HEATERS
+  M84
+
+[gcode_macro _SPEED_DEFAULTS]
+description: Speed limits and input shaping back to printer.cfg, speed and flow back to 100 % (a test or Fine Tuning may have changed them)
+gcode:
+  {% set c = printer.configfile.settings.printer %}
+  SET_VELOCITY_LIMIT VELOCITY={c.max_velocity} ACCEL={c.max_accel} MINIMUM_CRUISE_RATIO={c.minimum_cruise_ratio} SQUARE_CORNER_VELOCITY={c.square_corner_velocity}
+  {% if 'gcode_macro _SHAPER_DEFAULTS' in printer %}
+    _SHAPER_DEFAULTS
+  {% endif %}
+  M220 S100
+  M221 S100
+
+[gcode_macro RINGING_TOWER]
+description: Input shaping test: put it right after START_PRINT in a print of Klipper's ringing_tower.stl (README, Input shaping)
+gcode:
+  {% set start = params.START|default(1000)|int %}
+  {% set step = params.STEP|default(300)|int %}
+  {% set shaper = params.SHAPER|default(0)|int %}
+  SET_PRESSURE_ADVANCE ADVANCE=0
+  {% if 'gcode_macro _SHAPER_DEFAULTS' in printer and not shaper %}
+    # measuring: shaping off (RINGING_TOWER SHAPER=1 keeps it on, to check the result)
+    SET_INPUT_SHAPER SHAPER_FREQ_X=0 SHAPER_FREQ_Y=0
+  {% endif %}
+  SET_VELOCITY_LIMIT MINIMUM_CRUISE_RATIO=0 SQUARE_CORNER_VELOCITY=5
+  # acceleration rises every 5 mm of height; END_PRINT puts the limits back
+  TUNING_TOWER COMMAND=SET_VELOCITY_LIMIT PARAMETER=ACCEL START={start} STEP_DELTA={step} STEP_HEIGHT=5
+  RESPOND MSG="Ringing tower: acceleration {start} mm/s2 at the bottom, {step} more every 5 mm; input shaping {'on' if shaper else 'off'}"
+
+[gcode_macro PAUSE]
+description: Pause the print: lift the nozzle and park the active head
+rename_existing: PAUSE_BASE
+variable_x: 0
+variable_y: 0
+gcode:
+  {% if not printer.pause_resume.is_paused %}
+    PAUSE_BASE
+    SAVE_GCODE_STATE NAME=pause_park
+    SET_GCODE_VARIABLE MACRO=PAUSE VARIABLE=x VALUE={printer.gcode_move.gcode_position.x}
+    SET_GCODE_VARIABLE MACRO=PAUSE VARIABLE=y VALUE={printer.gcode_move.gcode_position.y}
+    {% set th = printer.toolhead %}
+    G91
+    {% if printer[th.extruder].can_extrude %}
+      G1 E-1 F1800
+    {% endif %}
+    G90
+    G1 Z{[th.position.z + 10, th.axis_maximum.z]|min} F600
+    {% if th.extruder == 'extruder' %}
+      G1 X0 F6000
+    {% else %}
+      G1 X445 F6000
+    {% endif %}
+  {% endif %}
+
+[gcode_macro RESUME]
+description: Go back to the print and carry on
+rename_existing: RESUME_BASE
+gcode:
+  {% if printer.pause_resume.is_paused %}
+    G91
+    {% if printer[printer.toolhead.extruder].can_extrude %}
+      G1 E1 F1800
+    {% endif %}
+    G90
+    # back over the print first, still lifted, then down
+    G1 X{printer["gcode_macro PAUSE"].x} Y{printer["gcode_macro PAUSE"].y} F6000
+    RESTORE_GCODE_STATE NAME=pause_park MOVE=1 MOVE_SPEED=10
+    RESUME_BASE
+  {% endif %}
+
+[gcode_macro CANCEL_PRINT]
+rename_existing: CANCEL_PRINT_BASE
+gcode:
+  CANCEL_PRINT_BASE
+  END_PRINT
+
+# ---- homing -----------------------------------------------------------
+# The optical Z sensor is blocked at BOTH ends of the bed's travel (upper and
+# lower flag). If it is already blocked and the height is unknown, homing
+# could drive the bed into the bottom, so stop and ask.
+# The heads are always parked beside the bed before the bed moves.
+[homing_override]
+axes: z
+gcode:
+  {% set all = 'X' not in params and 'Y' not in params and 'Z' not in params %}
+  QUERY_ENDSTOPS
+  _BED_GUARD
+  G28 X
+  {% if all or 'Y' in params %}
+    G28 Y
+  {% endif %}
+  G28 Z
+
+[gcode_macro _BED_GUARD]
+gcode:
+  {% set blocked = printer.query_endstops.last_query.stepper_z|default(1)|int %}
+  {% if 'TEST' in params %}{% set blocked = 1 %}{% endif %}
+  {% set known = 'z' in printer.toolhead.homed_axes and printer.toolhead.position.z < 100 and 'TEST' not in params %}
+  {% if blocked and not known %}
+    # ask on the screen (and in Mainsail) where the bed is, then stop homing
+    _BED_ASK
+    _BED_STOP
+  {% endif %}
+
+[gcode_macro _BED_ASK]
+gcode:
+  RESPOND TYPE=command MSG="action:prompt_end"
+  RESPOND TYPE=command MSG="action:prompt_begin Where is the bed?"
+  RESPOND TYPE=command MSG="action:prompt_text The bed sensor is already blocked, so the printer cannot tell where the bed is. Look into the printer: is the bed near the nozzles, or at the bottom?"
+  RESPOND TYPE=command MSG="action:prompt_text Your answer moves the bed 10 mm away from that end and homes again. If a print was starting, start it again afterwards."
+  RESPOND TYPE=command MSG="action:prompt_footer_button At the top|_BED_ANSWER AT=TOP|primary"
+  RESPOND TYPE=command MSG="action:prompt_footer_button At the bottom|_BED_ANSWER AT=BOTTOM|primary"
+  RESPOND TYPE=command MSG="action:prompt_footer_button Cancel|_BED_ANSWER AT=NONE|error"
+  RESPOND TYPE=command MSG="action:prompt_show"
+
+[gcode_macro _BED_STOP]
+gcode:
+  {action_raise_error("Homing stopped: the bed sensor is already blocked. Answer on the screen where the bed is.")}
+
+[gcode_macro _BED_ANSWER]
+gcode:
+  RESPOND TYPE=command MSG="action:prompt_end"
+  {% set at = params.AT|default('NONE')|upper %}
+  {% if at == 'TOP' %}
+    BED_IS_AT_TOP
+    G28
+  {% elif at == 'BOTTOM' %}
+    BED_IS_AT_BOTTOM
+    G28
+  {% endif %}
+
+[gcode_macro BED_IS_AT_TOP]
+description: Bed is near the nozzles: lower it 10 mm so that homing can start
+gcode:
+  FORCE_MOVE STEPPER=stepper_z DISTANCE=10 VELOCITY=5
+
+[gcode_macro BED_IS_AT_BOTTOM]
+description: Bed is at the bottom: raise it 10 mm so that homing can start
+gcode:
+  FORCE_MOVE STEPPER=stepper_z DISTANCE=-10 VELOCITY=5
+
+# ---- calibration -------------------------------------------------------
+[gcode_macro CALIBRATE_PRINTER]
+description: Guided calibration with instructions on the screen (STEP=1..4)
+gcode:
+  GUIDED_CALIBRATION STEP={params.STEP|default(1)|int}

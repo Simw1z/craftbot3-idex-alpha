@@ -1,0 +1,469 @@
+# REFERENCE ONLY: Craftbot FLOW IDEX (Pr3Dator 5, ATSAME70). NEVER load this on a Craftbot 3.
+# The Craftbot 3 has a different board and different pins.
+
+# Craftbot Flow IDEX - Klipper configuration for the stock Pr3Dator mainboard
+#
+# Pins, polarities, driver and sensor values were recovered by analysing
+# Craftunique's published mainboard image (2021-10-04). They have been
+# tested in emulation only: follow "First power-up" in README.md before
+# printing.
+
+[include mainsail.cfg]
+[include macros.cfg]
+[include sounds.cfg]            # speaker of the screen unit (craftbot-sounds service)
+[include timelapse.cfg]          # moonraker-timelapse (camera video of each print)
+# Enable after measuring the probe offsets (README, step 8):
+#[include bltouch.cfg]
+
+[mcu]
+# Klipper runs on the Raspberry Pi behind the touch screen and talks to the
+# mainboard through an FTDI USB-serial chip (FT230X), NOT the Pi's own serial
+# pins. The system image gives that chip the fixed name below.
+serial: /dev/craftbot-mainboard
+baud: 230400
+restart_method: command
+
+[printer]
+kinematics: cartesian
+max_velocity: 160
+max_accel: 1500              # with input shaping (below); X at ~24 Hz allows about 1600
+max_z_velocity: 10
+max_z_accel: 50
+square_corner_velocity: 5
+
+# Input shaping: cancels the ringing after corners. Measured 2026-12-22 with
+# RINGING_TOWER (slicer/Ringing tower (input shaping).md), photos with a tape:
+# X ~24 Hz (long belt, spring tensioner), Y ~37 Hz. A USB accelerometer and
+# SHAPER_CALIBRATE give exact values; heavier heads (MK2) change them.
+# With two X carriages Klipper wants [input_shaper] empty and each carriage set
+# by SET_INPUT_SHAPER (Klipper docs, Resonance_Compensation "dual carriage").
+# The right head was not measured; it is the same hardware as the left.
+[input_shaper]
+
+[gcode_macro _SHAPER_DEFAULTS]
+description: Input shaping for both carriages (values above); keeps the active carriage
+variable_x0_type: 'mzv'       # left head
+variable_x0_freq: 24.0
+variable_x1_type: 'mzv'       # right head
+variable_x1_freq: 24.0
+variable_y_type: 'mzv'        # Y is the same for both
+variable_y_freq: 37.0
+gcode:
+  {% set dc = printer.dual_carriage %}
+  {% set m0 = (dc.carriage_0|default('PRIMARY'))|upper %}
+  {% set m1 = (dc.carriage_1|default('INACTIVE'))|upper %}
+  {% if m0 in ('PRIMARY', 'INACTIVE') and m1 in ('PRIMARY', 'INACTIVE') %}
+    SET_DUAL_CARRIAGE CARRIAGE=1
+    SET_INPUT_SHAPER SHAPER_TYPE_X={x1_type} SHAPER_FREQ_X={x1_freq} SHAPER_TYPE_Y={y_type} SHAPER_FREQ_Y={y_freq}
+    SET_DUAL_CARRIAGE CARRIAGE=0
+    SET_INPUT_SHAPER SHAPER_TYPE_X={x0_type} SHAPER_FREQ_X={x0_freq} SHAPER_TYPE_Y={y_type} SHAPER_FREQ_Y={y_freq}
+    {% if m1 == 'PRIMARY' %}
+      SET_DUAL_CARRIAGE CARRIAGE=1
+    {% endif %}
+  {% endif %}
+
+[delayed_gcode _init_shaper]
+initial_duration: 0.1
+gcode:
+  _SHAPER_DEFAULTS
+
+#####################################################################
+# Power rails
+#####################################################################
+# The 12V rails stay on after an emergency stop so the hotend fans
+# keep running. The 24V hotend rails are cut, as a second way of
+# removing heater power besides the heater pins.
+[static_digital_output rails_12v]
+pins: PA31, PD18, PA12, PD25    # head 0, head 1, case, dome
+
+# Names starting with _ are hidden in Mainsail: the firmware switches these
+# outputs itself, and switching them by hand only causes trouble.
+[output_pin _head0_24v]
+pin: PA30
+value: 1
+shutdown_value: 0
+
+[output_pin _head1_24v]
+pin: PD19
+value: 1
+shutdown_value: 0
+
+# DANGER: these two rails power the touch screen and the Raspberry Pi that
+# runs Klipper. Never switch them off from here: the firmware turns them on
+# at boot and they must stay on, also after an emergency stop.
+[static_digital_output hmi_power]
+pins: PD23, PE1
+
+#####################################################################
+# Motion
+#####################################################################
+# The limit switches are normally closed: no "!" on the endstop pins.
+[stepper_x]
+step_pin: PD2
+dir_pin: PD8
+enable_pin: !PD14
+microsteps: 32
+rotation_distance: 40
+endstop_pin: ^PC23
+position_endstop: 0
+position_min: 0
+position_max: 395           # left head: no further right, or it meets the parked right head (2026-12-20)
+homing_speed: 40
+second_homing_speed: 10
+homing_retract_dist: 4
+
+[dual_carriage]
+axis: x
+step_pin: PD3
+dir_pin: !PD9
+enable_pin: !PD15
+microsteps: 32
+rotation_distance: 40
+endstop_pin: ^PC22
+position_endstop: 445
+position_min: 45
+position_max: 445
+homing_speed: 40
+second_homing_speed: 10
+homing_retract_dist: 4
+
+[stepper_y]
+step_pin: PD4
+dir_pin: PD10
+enable_pin: !PD16
+microsteps: 32
+rotation_distance: 40
+endstop_pin: ^PC24
+position_endstop: 0
+position_min: 0
+position_max: 260
+homing_speed: 40
+second_homing_speed: 10
+homing_retract_dist: 4
+
+[stepper_z]
+step_pin: PD5
+dir_pin: !PD11
+enable_pin: !PD17
+microsteps: 32
+rotation_distance: 4
+endstop_pin: ^PC25
+#position_endstop: 0.041     # Z0 = printing surface in the middle of the bed (calibration 2026-12-20)
+position_min: -2
+position_max: 245           # Flow IDEX XL: 495
+homing_speed: 5
+second_homing_speed: 2
+homing_retract_dist: 5
+
+#####################################################################
+# TMC2160 drivers (register compatible with the tmc5160 module)
+#####################################################################
+[tmc5160 stepper_x]
+cs_pin: PC2
+spi_bus: spi0
+spi_speed: 1000000
+sense_resistor: 0.22
+run_current: 0.500
+interpolate: True
+driver_TOFF: 4
+driver_HSTRT: 7
+driver_HEND: 8
+driver_TBL: 2
+driver_DRVSTRENGTH: 2
+
+[tmc5160 dual_carriage]
+cs_pin: PC3
+spi_bus: spi0
+spi_speed: 1000000
+sense_resistor: 0.22
+run_current: 0.500
+interpolate: True
+driver_TOFF: 4
+driver_HSTRT: 7
+driver_HEND: 8
+driver_TBL: 2
+driver_DRVSTRENGTH: 2
+
+[tmc5160 stepper_y]
+cs_pin: PC4
+spi_bus: spi0
+spi_speed: 1000000
+sense_resistor: 0.12
+run_current: 0.900
+interpolate: True
+driver_TOFF: 4
+driver_HSTRT: 0
+driver_HEND: 3
+driver_TBL: 2
+driver_DRVSTRENGTH: 2
+
+[tmc5160 stepper_z]
+cs_pin: PC5
+spi_bus: spi0
+spi_speed: 1000000
+sense_resistor: 0.12
+run_current: 1.000
+hold_current: 0.750         # stock also holds Z at ~75 %; quieter
+interpolate: True
+stealthchop_threshold: 999999
+driver_TOFF: 4
+driver_HSTRT: 7
+driver_HEND: 3
+driver_TBL: 2
+driver_DRVSTRENGTH: 2
+
+[tmc5160 extruder]
+cs_pin: PC1
+spi_bus: spi0
+spi_speed: 1000000
+sense_resistor: 0.22
+run_current: 0.700
+interpolate: True
+driver_TOFF: 4
+driver_HSTRT: 7
+driver_HEND: 8
+driver_TBL: 2
+driver_DRVSTRENGTH: 2
+
+[tmc5160 extruder1]
+cs_pin: PC0
+spi_bus: spi0
+spi_speed: 1000000
+sense_resistor: 0.22
+run_current: 0.700
+interpolate: True
+driver_TOFF: 4
+driver_HSTRT: 7
+driver_HEND: 8
+driver_TBL: 2
+driver_DRVSTRENGTH: 2
+
+#####################################################################
+# Hotends: PT100 on MAX31865, 402 ohm reference (not the usual 430!)
+#####################################################################
+# rotation_distance is for the ORIGINAL extruder, which is what this printer has
+# on both heads. The MK2 extruder has a
+# bigger drive gear: measure it (README, step 7). Planned: setup asks MK1 or MK2
+# per head and sets rotation_distance (README, "Not supported yet").
+[extruder]
+step_pin: PD1
+dir_pin: PD7
+enable_pin: !PD13
+microsteps: 32
+gear_ratio: 5.06:1
+rotation_distance: 23.21
+nozzle_diameter: 0.400
+filament_diameter: 1.750
+max_extrude_only_distance: 100
+heater_pin: PA11
+sensor_type: MAX31865
+spi_mode: 3                  # like the TMC5160 drivers on the same bus: with Klipper's mode 1 the
+                             # clock flips between them and garbles driver reads (needs
+                             # hmi/klipper-spi-mode.patch; install.sh applies it)
+sensor_pin: PC7
+spi_bus: spi0
+spi_speed: 1000000
+rtd_nominal_r: 100
+rtd_reference_r: 402
+rtd_num_of_wires: 2
+min_temp: 5
+max_temp: 300
+#control: pid                # starting values, run PID_CALIBRATE
+#pid_Kp: 22.2
+#pid_Ki: 1.08
+#pid_Kd: 114
+
+[extruder1]
+step_pin: PD0
+dir_pin: PD6
+enable_pin: !PD12
+microsteps: 32
+gear_ratio: 5.06:1
+rotation_distance: 23.56     # feed check 2026-12-20: 100 mm asked gave 101.5 mm at 23.21
+nozzle_diameter: 0.400
+filament_diameter: 1.750
+max_extrude_only_distance: 100
+heater_pin: PD26
+sensor_type: MAX31865
+spi_mode: 3                  # like the TMC5160 drivers on the same bus: with Klipper's mode 1 the
+                             # clock flips between them and garbles driver reads (needs
+                             # hmi/klipper-spi-mode.patch; install.sh applies it)
+sensor_pin: PC6
+spi_bus: spi0
+spi_speed: 1000000
+rtd_nominal_r: 100
+rtd_reference_r: 402
+rtd_num_of_wires: 2
+min_temp: 5
+max_temp: 300
+#control: pid
+#pid_Kp: 22.2
+#pid_Ki: 1.08
+#pid_Kd: 114
+
+#####################################################################
+# Bed
+#####################################################################
+[adc_temperature craftbot_bed]
+temperature1: 0
+voltage1: 3.2674
+temperature2: 10
+voltage2: 3.1920
+temperature3: 20
+voltage3: 3.1300
+temperature4: 30
+voltage4: 3.0421
+temperature5: 40
+voltage5: 2.9241
+temperature6: 50
+voltage6: 2.7734
+temperature7: 60
+voltage7: 2.5904
+temperature8: 70
+voltage8: 2.3789
+temperature9: 80
+voltage9: 2.1484
+temperature10: 90
+voltage10: 1.9083
+temperature11: 100
+voltage11: 1.6697
+temperature12: 110
+voltage12: 1.4429
+temperature13: 120
+voltage13: 1.2346
+temperature14: 130
+voltage14: 1.0488
+temperature15: 150
+voltage15: 0.7482
+
+[heater_bed]
+heater_pin: PD24
+sensor_type: craftbot_bed
+sensor_pin: PE5
+adc_voltage: 3.3            # the board measures against 3.3 V (Klipper assumes 5 V)
+min_temp: 2
+max_temp: 115
+#control: pid                # starting values, run PID_CALIBRATE
+#pid_Kp: 54.027
+#pid_Ki: 0.770
+#pid_Kd: 948.182
+
+#####################################################################
+# Fans
+#####################################################################
+[emc2305 headfans]
+i2c_address: 77
+i2c_bus: twihs0
+pwm_base_45: 12
+pwm_base_123: 48
+pwm_divide_2: 16
+pwm_divide_4: 16
+
+[heater_fan hotend0]
+pin: emc2305_headfans:PWM_4
+heater: extruder
+heater_temp: 50
+
+[heater_fan hotend1]
+pin: emc2305_headfans:PWM_2
+heater: extruder1
+heater_temp: 50
+
+# The stock firmware limits the part fans to 78%.
+[fan_generic part0]
+pin: emc2305_headfans:PWM_3
+max_power: 0.78
+
+[fan_generic part1]
+pin: emc2305_headfans:PWM_1
+max_power: 0.78
+
+[controller_fan case]
+pin: PA13
+tachometer_pin: ^PA17       # speed sensor (shown in Mainsail)
+tachometer_ppr: 2
+fan_speed: 0.35            # 1.0 is very loud
+idle_speed: 0.3
+idle_timeout: 30
+kick_start_time: 0.3
+heater: extruder, extruder1, heater_bed
+
+[fan_generic dome]
+pin: PA23
+tachometer_pin: ^PA14       # speed sensor: tells whether the dome is connected
+tachometer_ppr: 2
+
+# HOTEND_FAN_TEST (touch screen Fan page) and the dome fan check at start-up
+[fan_test]
+
+# Cancel also works at once while a print is still heating up
+[cancel_warmup]
+
+#####################################################################
+# Misc
+#####################################################################
+[output_pin _door_lock]          # not used yet
+pin: PB13
+value: 0
+shutdown_value: 0
+
+[temperature_sensor mainboard]
+sensor_type: temperature_mcu
+min_temp: 0
+max_temp: 100
+
+[idle_timeout]
+timeout: 1800
+
+[force_move]
+enable_force_move: True     # for STEPPER_BUZZ / FORCE_MOVE checks
+
+[gcode_arcs]
+[exclude_object]
+
+#####################################################################
+# BL-Touch on the left head (measures the printing surface)
+#####################################################################
+[output_pin _bltouch_power]    # switched on only while probing, like the stock firmware
+pin: PA6
+value: 0
+
+[bltouch]
+sensor_pin: ^PC26
+control_pin: PA20
+x_offset: -25               # pin is to the left of the nozzle (stock value)
+y_offset: 4
+z_offset: MEASURE_YOURS
+speed: 5
+lift_speed: 10
+samples: 2
+sample_retract_dist: 3
+
+[nozzle_calibration]
+pin: !PC27                  # low when a nozzle touches bare metal
+# Spots taken from the stock firmware. hole / tap_spot: X from the left plate edge
+hole: MEASURE_YOURS
+tap_spot: MEASURE_YOURS
+left_edge_spot: MEASURE_YOURS
+right_edge_spot: MEASURE_YOURS
+bare_spot: MEASURE_YOURS
+bed_center: 222, 130
+# BL-Touch points for the three levelling knobs (stock values)
+knob1: 230, 50
+knob1_name: Front
+knob2: 370, 240
+knob2_name: Back right
+knob3: 70, 240
+knob3_name: Back left
+
+[bed_mesh]
+speed: 120
+horizontal_move_z: 6
+mesh_min: 25, 29
+mesh_max: 370, 244
+probe_count: 9, 7               # 63 points, about 43 x 36 mm apart: about 7 min per map
+algorithm: bicubic
+split_delta_z: 0.01            # follow the map in 0.01 mm steps (Klipper: 0.025), for an even first layer
+fade_start: 1
+fade_end: 10
+

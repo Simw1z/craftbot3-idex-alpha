@@ -1,0 +1,14 @@
+Craftbot 3 IDEX Alpha build - licences and sources
+
+Settings, macros, scripts and add-ons in this package: GNU GPL v3 (LICENSE).
+
+firmware/klipper-craftbot3-sam3x8e.bin is Klipper, GNU GPL v3, built without changes from
+https://github.com/Klipper3d/klipper commit 9ef7a5b018ce7e5c35ea1a5f25ffe332d9bf9247
+with firmware/klipper.config. To build it yourself:
+  cp klipper.config ~/klipper/.config && cd ~/klipper && make olddefconfig && make
+
+tools/bossac.exe is BOSSA 1.9.1-arduino7 as published by Arduino, BSD licence
+(tools/bossac-LICENSE.txt), https://github.com/arduino/BOSSA
+
+This package contains no Craftbot firmware or software. Craftbot is a trade mark of its owner.
+This is a private project without any connection to Craftbot or Craftunique.

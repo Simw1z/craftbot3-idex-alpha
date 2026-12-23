@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Craftbot 3 IDEX Alpha build</title>
+<meta name="claude:search" content="Guide to an alpha kit for running Klipper firmware on a Craftbot 3 IDEX 3D printer. Shows a labelled drawing of the Pr3Dator v4.2 mainboard, what is known and unknown, and steps to check, back out, flash, connect and map the pins.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101331);--ink:light-dark(#15183a,#eceefe);--field:light-dark(#2b3bd1,#2433b0);--soft:light-dark(#e6e8fb,#1c2150);--stop:light-dark(#c8102e,#ff8593);--line:light-dark(#b9bfec,#414a94);--link:light-dark(#2230b4,#aeb8ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible",Verdana,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Arial,sans-serif;line-height:1.1;margin:0 0 .5em;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(26px,3.4vw,34px)}h3{font-size:20px}
+.w{max-width:1160px;margin:auto;padding:0 20px}
+section{padding:44px 0}p,li{max-width:68ch}a{color:var(--link)}
+.top{background:var(--field);color:#fff}.top a{color:#fff}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:36px;align-items:center}
+.soft{background:var(--soft)}
+.stop{color:var(--stop);font-weight:700}
+.scroll,pre{overflow-x:auto}svg{display:block;width:100%;min-width:600px;height:auto}
+pre{background:var(--soft);padding:14px 16px;font-size:14px;line-height:1.5}.soft pre{background:var(--bg)}
+code{overflow-wrap:anywhere;font-size:.92em}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
+.step{padding:28px 0;border-top:2px solid var(--line)}.step:first-of-type{border-top:0}
+@media(max-width:820px){.hero,.two{grid-template-columns:minmax(0,1fr)}section{padding:32px 0}table{font-size:14px}}
+</style></head><body>
+<section class="top"><div class="w hero">
+<div><h1>Craftbot 3 IDEX Alpha build</h1>
+<p>A starting kit for running Klipper on the Craftbot 3. The processor is supported and the firmware is ready to try, but <strong>the printer cannot print with it yet</strong>: nobody has worked out which chip pin drives which motor, heater and sensor.</p>
+<p>If you own a Craftbot 3, steps 1 and 2 are safe, change nothing, and are the most useful thing you can do today.</p></div>
+<div class="scroll"><svg viewBox="40 170 1010 650" role="img" aria-label="Drawing of the Pr3Dator v4.2 mainboard with its connectors labelled">
+<g font-family="Archivo,Arial,sans-serif" font-size="22" font-weight="700" fill="#15183a">
+<rect x="95" y="215" width="835" height="550" fill="#15183a"/>
+<g fill="#fff"><rect x="135" y="262" width="102" height="50"/><rect x="85" y="330" width="90" height="62"/><rect x="75" y="408" width="105" height="75"/><rect x="68" y="490" width="112" height="80"/><rect x="418" y="215" width="136" height="38"/><rect x="672" y="215" width="100" height="38"/><rect x="215" y="700" width="80" height="80"/><rect x="348" y="705" width="62" height="75"/><rect x="425" y="735" width="44" height="72"/><rect x="478" y="735" width="28" height="72"/>
+<rect x="890" y="300" width="75" height="58"/><rect x="890" y="382" width="75" height="58"/><rect x="890" y="456" width="75" height="58"/><rect x="890" y="546" width="75" height="58"/><rect x="890" y="640" width="75" height="58"/></g>
+<rect x="98" y="580" width="42" height="52" fill="#ff5a6e"/>
+<g fill="#7f8bff"><rect x="478" y="335" width="250" height="68"/><rect x="775" y="250" width="50" height="232"/><rect x="775" y="494" width="50" height="246"/></g>
+<rect x="327" y="440" width="122" height="110" fill="#ffd84d"/>
+<text x="388" y="488" text-anchor="middle" font-size="19">ATSAM</text><text x="388" y="512" text-anchor="middle" font-size="19">3X8E</text>
+<circle cx="300" cy="362" r="48" fill="#c9cdf5"/><text x="300" y="370" text-anchor="middle" font-size="19">battery</text>
+<text x="186" y="295" text-anchor="middle">HMI1</text><text x="130" y="369" text-anchor="middle">USB</text><text x="127" y="453" text-anchor="middle">port 1</text><text x="124" y="538" text-anchor="middle">port 2</text>
+<text x="486" y="242" text-anchor="middle">Head1</text><text x="722" y="242" text-anchor="middle">Head2</text>
+<text x="255" y="748" text-anchor="middle" font-size="19">POWER</text><text x="379" y="748" text-anchor="middle" font-size="19">BED</text>
+<text x="927" y="336" text-anchor="middle">MX1</text><text x="927" y="418" text-anchor="middle">MY1</text><text x="927" y="492" text-anchor="middle">MY2</text><text x="927" y="582" text-anchor="middle">MX2</text><text x="927" y="676" text-anchor="middle">MZ</text>
+<g fill="#fff"><text x="150" y="614">ERASE</text><text x="603" y="377" text-anchor="middle" fill="#15183a">heat sinks</text><text x="516" y="708">Bed sensor</text><text x="412" y="674">Limit Z</text><path d="M447 682v50M512 712l-14 22" stroke="#fff" stroke-width="3" fill="none"/></g>
+</g></svg></div>
+</div></section>
+
+<section><div class="w two">
+<div><h2>What we know</h2>
+<ul>
+<li><strong>Processor: ATSAM3X8E.</strong> You can read it on a <a href="https://web.archive.org/web/20230327231422/https://3deksperten.dk/products/craftbot-3-pr3dator-v4-2">shop photo of the v4.2 board</a>. Standard Klipper supports it.</li>
+<li><strong>A close relative already runs it.</strong> A Craftbot XL owner has <a href="https://klipper.discourse.group/t/craftbot-xl-and-klipper/23158">standard Klipper on a Pr3Dator v3.1t</a> with the same processor, over USB. Homing and movement worked.</li>
+<li><strong>There should be a way back.</strong> A Craftbot employee <a href="https://help.craftbot.com/forum/topic/craftbot-3-software-upgrade/">explains</a> how to erase the board and restore the stock firmware with CraftPrint.</li>
+</ul></div>
+<div><h2>What is missing</h2>
+<ul>
+<li><strong>The pin map.</strong> Without it Klipper cannot use a motor, heater, fan or sensor.</li>
+<li><strong>The motor drivers.</strong> They sit under the heat sinks. Their type decides how the motor current is set.</li>
+<li><strong>The temperature sensors</strong> of the nozzles and the bed.</li>
+<li><strong>The stock screen.</strong> We expect it to stop working with Klipper. It is probably not a Raspberry Pi, so you need your own Pi. Use a browser or a separate touch screen.</li>
+</ul></div>
+</div></section>
+
+<section class="soft"><div class="w"><h2>Why the Flow IDEX files do not fit</h2>
+<p>This project began on a Craftbot Flow IDEX, where Klipper prints well. The two printers look related but have different electronics.</p>
+<div class="scroll"><table><thead><tr><th></th><th>Flow IDEX</th><th>Craftbot 3</th></tr></thead><tbody>
+<tr><td>Mainboard</td><td>Pr3Dator 5</td><td>Pr3Dator v4.x</td></tr>
+<tr><td>Processor</td><td>ATSAME70</td><td>ATSAM3X8E</td></tr>
+<tr><td>Y motor plugs</td><td>1</td><td>2</td></tr>
+<tr><td>Computer for Klipper</td><td>Built into the screen</td><td>Your own Raspberry Pi</td></tr>
+</tbody></table></div>
+<p class="stop">Never flash the Flow firmware or load the Flow settings on a Craftbot 3. A wrong pin can switch a heater on with nothing watching its temperature.</p></div></section>
+
+<section><div class="w"><h2>Steps</h2>
+<p>You need a Raspberry Pi (3B or newer), a USB A-to-B cable, and for step 6 a multimeter. All files named here are in the package that comes with this guide.</p>
+
+<div class="step"><h3>1. Look and photograph (safe)</h3>
+<p>Switch the printer off, pull the mains plug and wait a minute. Take sharp photos of:</p>
+<ul><li>the whole mainboard, and its revision text (“Pr3D rev. v4…”)</li><li>the large square chip. <strong>It must say ATSAM3X8E. If it says anything else, stop here.</strong></li><li>the screen board, both sides if you can see them, and every chip on it</li><li>both head boards, and the markings on the motors</li><li>where every cable is plugged in</li></ul>
+<p>Leave the heat sinks on. Print or write down your stock settings, such as steps per mm and head offsets, if the screen shows them.</p></div>
+
+<div class="step"><h3>2. Check the USB name (safe)</h3>
+<p>On Windows, extract the whole zip and run <code>tools\windows-1-check-usb.cmd</code>. It only lists the USB name and saves a small text file on the desktop. On Linux, run <code>lsusb</code> before and after plugging in the printer.</p>
+<p>Please report the result with your photos. You can stop here and still have helped a lot.</p></div>
+
+<div class="step"><h3>3. Prove your way back</h3>
+<p class="stop">From here on you can disable your printer. A spare v4.x mainboard is the safe way to do this.</p>
+<p>The tools here cannot make a copy of your stock firmware, and erasing deletes it. So first prove that you can restore it:</p>
+<ol><li>Install the latest <a href="https://craftbot.com/">CraftPrint from Craftbot</a> and check that it sees the printer over USB.</li>
+<li>Hold the ERASE button while you switch the printer on. This is the method from the Craftbot forum.</li>
+<li>Let CraftPrint write the stock firmware again, and check that the printer works as before.</li></ol>
+<p>According to Craftbot, <strong>the last firmware for the Craftbot 3 is from 2019</strong>. An owner who installed the 2022 version got a lit but empty screen. If you cannot get the stock firmware back at this point, contact Craftbot before you go on.</p></div>
+
+<div class="step"><h3>4. Write Klipper to the board</h3>
+<ol><li>Switch off and pull the mains plug. Unplug <strong>BED</strong>, <strong>Head1</strong> and <strong>Head2</strong> from the mainboard. Open the clips of the flat cables gently. With these unplugged, nothing can heat.</li>
+<li>Connect USB, then hold ERASE while you switch on, as in step 3.</li>
+<li>On Windows, run <code>tools\windows-2-flash-klipper.cmd</code>. On Linux: <code>sudo apt install bossa-cli</code>, then <code>sudo tools/linux-flash-klipper.sh</code>.</li>
+<li>Switch off, wait 10 seconds, and switch on again.</li></ol>
+<p>The tools check the chip and stop if it is not an ATSAM3X8E. If they cannot find the board, please report that: the XL owner needed a wire link on the HMI connector to flash a v3.1t board. Do not try that link on a v4 board.</p></div>
+
+<div class="step"><h3>5. Connect the Raspberry Pi and find the switches</h3>
+<ol><li>Use Raspberry Pi Imager to put <a href="https://docs-os.mainsail.xyz/">MainsailOS</a> on a memory card. Start the Pi and connect it to the printer by USB.</li>
+<li>Find the board’s name on the Pi:<pre>ls /dev/serial/by-id/</pre></li>
+<li>Copy the text of <code>config/step1-connect.cfg</code> into printer.cfg in Mainsail, fill in that name, and restart. Mainsail should show the mainboard temperature. <strong>That alone is a big success: please report it.</strong></li>
+<li>Upload the four <code>find-inputs</code> files and add one of them at a time, for example:<pre>[include find-inputs-A.cfg]</pre></li>
+<li>Press each limit switch by hand. The console shows the pin that changed. A pin that keeps changing by itself is not connected to a switch.</li></ol>
+<p>If Klipper says the firmware is too old, build it again on the Pi with <code>firmware/klipper.config</code>. The commands are in <code>NOTICE.txt</code>.</p></div>
+
+<div class="step"><h3>6. Find the other pins with a multimeter</h3>
+<p>Do this with the mainboard <strong>out of the printer and without power</strong>. Use continuity mode to follow each driver, heater transistor, fan and sensor back to a leg of the processor. The 144-pin table in Microchip’s SAM3X8E datasheet turns the leg number into a name such as PB7. Write each one in <code>PINS.csv</code> and measure it twice.</p>
+<p>The file <code>reference/craftbot-xl-v3.1t-pins.txt</code> shows how a related board is wired. Use it to know what to look for, not as an answer.</p></div>
+
+<div class="step"><h3>7. First tests, heaters last</h3>
+<p>Fill in <code>config/craftbot3-draft.cfg</code>. Klipper refuses to start while a <code>REPLACE_ME</code> is left. Please share your pin map before you run this step, so that a second person can check it. Always switch off before you plug anything in, and connect only what the next test needs. Then go in this order:</p>
+<ol><li>Temperature sensors: all should show room temperature.</li>
+<li>Limit switches, with <code>QUERY_ENDSTOPS</code>.</li>
+<li>Motors, one at a time, with <code>STEPPER_BUZZ</code> and your hand on the power switch. Only after the drivers are identified and their current is set. Test MY1 and MY2 apart from each other first.</li>
+<li>Hot end fans.</li>
+<li>Heaters, one at a time, to 50 °C. Check that the right sensor rises. Switch off at once if none does.</li></ol>
+<p class="stop">Never leave the printer alone while it runs alpha firmware.</p></div>
+</div></section>
+
+<section class="soft"><div class="w two">
+<div><h2>What has been tested</h2>
+<ul><li>All settings files load in Klipper’s own simulator, and an unfinished draft is refused.</li><li>Homing, head changes, start and end of a print run in the simulator with made-up pins.</li><li>The flash tools stop on a wrong chip, a missing board and a damaged file. This was tested with stand-ins.</li></ul>
+<p class="stop">Nothing has been tested on a real Craftbot 3.</p></div>
+<div><h2>What to send back</h2>
+<ul><li>Your photos from step 1 and the board revision</li><li>The USB name from step 2</li><li>How far you got, and the exact text of any error</li><li><code>PINS.csv</code>, even half filled in</li></ul>
+<p>With a checked pin map we can build a real Craftbot 3 configuration. The features from the Flow could follow: copy and mirror mode, nozzle priming, input shaping and cancelling during warm-up.</p></div>
+</div></section>
+<section class="top"><div class="w"><p>This is a private project. Craftbot did not make, check or approve it, and it contains no Craftbot firmware. There is no warranty: you use it at your own risk. Klipper and the files here are under the GNU GPL v3. Details are in NOTICE.txt.</p></div></section>
+</body></html>
