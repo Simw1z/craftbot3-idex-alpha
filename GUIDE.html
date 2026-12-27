@@ -56,6 +56,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:t
 <div><h2>What is missing</h2>
 <ul>
 <li><strong>The pin map.</strong> Without it Klipper cannot use a motor, heater, fan or sensor.</li>
+<li><strong>The belt directions.</strong> The layout itself is known (see below). The belt test in step 1 shows which way round it is.</li>
 <li><strong>The motor drivers.</strong> They sit under the heat sinks. Their type decides how the motor current is set.</li>
 <li><strong>The temperature sensors</strong> of the nozzles and the bed.</li>
 <li><strong>The stock screen.</strong> We expect it to stop working with Klipper. It is probably not a Raspberry Pi, so you need your own Pi. Use a browser or a separate touch screen.</li>
@@ -68,6 +69,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:t
 <tr><td>Mainboard</td><td>Pr3Dator 5</td><td>Pr3Dator v4.x</td></tr>
 <tr><td>Processor</td><td>ATSAME70</td><td>ATSAM3X8E</td></tr>
 <tr><td>Y motor plugs</td><td>1</td><td>2</td></tr>
+<tr><td>Motion</td><td>Cartesian: each motor moves one axis</td><td>Hybrid CoreXY: the X motors also turn when the gantry moves in Y</td></tr>
 <tr><td>Computer for Klipper</td><td>Built into the screen</td><td>Your own Raspberry Pi</td></tr>
 </tbody></table></div>
 <p class="stop">Never flash the Flow firmware or load the Flow settings on a Craftbot 3. A wrong pin can switch a heater on with nothing watching its temperature.</p></div></section>
@@ -78,7 +80,10 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:t
 <div class="step"><h3>1. Look and photograph (safe)</h3>
 <p>Switch the printer off, pull the mains plug and wait a minute. Take sharp photos of:</p>
 <ul><li>the whole mainboard, and its revision text (“Pr3D rev. v4…”)</li><li>the large square chip. <strong>It must say ATSAM3X8E. If it says anything else, stop here.</strong></li><li>the screen board, both sides if you can see them, and every chip on it</li><li>both head boards, and the markings on the motors</li><li>where every cable is plugged in</li></ul>
-<p>Leave the heat sinks on. Print or write down your stock settings, such as steps per mm and head offsets, if the screen shows them.</p></div>
+<p>Leave the heat sinks on. Print or write down your stock settings, such as steps per mm and head offsets, if the screen shows them.</p>
+<p><strong>Belt test.</strong> With the plug still pulled, move everything slowly by hand and watch the two motor pulleys at the back:</p>
+<ol><li>Slide only the left head to the right. Which back motor turns, and which way? Does the other one stay still?</li><li>Slide only the right head to the right. Same questions.</li><li>Push the whole gantry towards the back, without letting the heads slide sideways. Which way does each back motor turn now?</li></ol>
+<p>Always look from the same side, and write down “clockwise” or “anticlockwise”.</p></div>
 
 <div class="step"><h3>2. Check the USB name (safe)</h3>
 <p>On Windows, extract the whole zip and run <code>tools\windows-1-check-usb.cmd</code>. It only lists the USB name and saves a small text file on the desktop. On Linux, run <code>lsusb</code> before and after plugging in the printer.</p>
@@ -115,7 +120,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:t
 <p>Fill in <code>config/craftbot3-draft.cfg</code>. Klipper refuses to start while a <code>REPLACE_ME</code> is left. Please share your pin map before you run this step, so that a second person can check it. Always switch off before you plug anything in, and connect only what the next test needs. Then go in this order:</p>
 <ol><li>Temperature sensors: all should show room temperature.</li>
 <li>Limit switches, with <code>QUERY_ENDSTOPS</code>.</li>
-<li>Motors, one at a time, with <code>STEPPER_BUZZ</code> and your hand on the power switch. Only after the drivers are identified and their current is set. Test MY1 and MY2 apart from each other first.</li>
+<li>Motors, one at a time, with <code>STEPPER_BUZZ</code> and your hand on the power switch. Only after the drivers are identified and their current is set. Test MY1 and MY2 apart from each other first. Keep both heads away from the ends and from each other: when only a Y motor moves the gantry, the heads slide sideways a little. That is normal for this belt layout.</li>
 <li>Hot end fans.</li>
 <li>Heaters, one at a time, to 50 °C. Check that the right sensor rises. Switch off at once if none does.</li></ol>
 <p class="stop">Never leave the printer alone while it runs alpha firmware.</p></div>
@@ -123,10 +128,10 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:t
 
 <section class="soft"><div class="w two">
 <div><h2>What has been tested</h2>
-<ul><li>All settings files load in Klipper’s own simulator, and an unfinished draft is refused.</li><li>Homing, head changes, start and end of a print run in the simulator with made-up pins.</li><li>The flash tools stop on a wrong chip, a missing board and a damaged file. This was tested with stand-ins.</li></ul>
+<ul><li>All settings files load in Klipper’s own simulator, and an unfinished draft is refused.</li><li>Homing, head changes, start and end of a print run in the simulator with made-up pins.</li><li>With the Hybrid CoreXY setting, Klipper turns the four X and Y motors the way an owner described it. This was counted in the simulator, for both heads and for copy mode.</li><li>The flash tools stop on a wrong chip, a missing board and a damaged file. This was tested with stand-ins.</li></ul>
 <p class="stop">Nothing has been tested on a real Craftbot 3.</p></div>
 <div><h2>What to send back</h2>
-<ul><li>Your photos from step 1 and the board revision</li><li>The USB name from step 2</li><li>How far you got, and the exact text of any error</li><li><code>PINS.csv</code>, even half filled in</li></ul>
+<ul><li>Your photos from step 1 and the board revision</li><li>The result of the belt test in step 1</li><li>The USB name from step 2</li><li>How far you got, and the exact text of any error</li><li><code>PINS.csv</code>, even half filled in</li></ul>
 <p>With a checked pin map we can build a real Craftbot 3 configuration. The features from the Flow could follow: copy and mirror mode, nozzle priming, input shaping and cancelling during warm-up.</p></div>
 </div></section>
 <section class="top"><div class="w"><p>This is a private project. Craftbot did not make, check or approve it, and it contains no Craftbot firmware. There is no warranty: you use it at your own risk. Klipper and the files here are under the GNU GPL v3. Details are in NOTICE.txt.</p></div></section>

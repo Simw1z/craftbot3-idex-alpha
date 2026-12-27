@@ -14,6 +14,8 @@ Do you own a Craftbot 3? Steps 1 and 2 of the guide are safe and help most. Post
 [Issues](https://github.com/Simw1z/craftbot3-idex-alpha/issues). Everything posted there is public.
 
 - Do not erase or flash anything before step 3 of the guide (your way back to the stock firmware).
+- The Craftbot 3 does not move like the Flow: its X motors also turn when the gantry moves in Y. The draft uses Klipper's
+  `hybrid_corexy` type for that since alpha 2 (alpha 1 wrongly said `cartesian`).
 - Never use the files in `reference/` on a Craftbot 3. They are for reading only.
 - `REPLACE_ME` in a settings file means that nobody knows that value yet. Do not guess it.
 
